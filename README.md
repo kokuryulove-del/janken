@@ -1,49 +1,115 @@
-# janken
+# jankenserver
+
+
+import socket
+import threading
+
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind(("0.0.0.0", 5000))
+server.listen()
+
+waiting = []
+player_count = 0
+
+def match(p1, p2):
+    print("試合開始！")
+
+    # 両者に開始を通知
+    p1.send("START".encode())
+    p2.send("START".encode())
+
+    # 2人の手を受信
+    hand1 = int(p1.recv(1024).decode())
+    hand2 = int(p2.recv(1024).decode())
+
+    print("PC1:", hand1)
+    print("PC2:", hand2)
+
+    # 勝敗判定
+    if hand1 == hand2:
+        result = "あいこ"
+
+    elif (hand1 == 1 and hand2 == 2) or \
+         (hand1 == 2 and hand2 == 3) or \
+         (hand1 == 3 and hand2 == 1):
+        result = "PC1の勝ち！"
+
+    else:
+        result = "PC2の勝ち！"
+
+    # 結果送信
+    p1.send(result.encode())
+    p2.send(result.encode())
+
+    p1.close()
+    p2.close()
+
+while True:
+    conn, addr = server.accept()
+
+    player_count += 1
+    print(f"PC{player_count} 接続:", addr)
+
+    conn.send("WAIT".encode())
+
+    waiting.append(conn)
+
+    # 2人揃ったらマッチング
+    if len(waiting) >= 2:
+        p1 = waiting.pop(0)
+        p2 = waiting.pop(0)
+
+        threading.Thread(
+            target=match,
+            args=(p1, p2)
+        ).start()
+
+
+#client
 
 
 import socket
 
-server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-server.bind(("0.0.0.0", 5000))
-server.listen(2)
+client.connect(("127.0.0.1", 5000))
 
-print("プレイヤー待機中...")
+print("サーバーに接続しました")
 
-players = []
+# 待機通知を受信
+status = client.recv(1024).decode()
 
-for i in range(2):
-    conn, addr = server.accept()
-    players.append(conn)
-    print(f"PC{i+1} 接続完了")
+if status == "WAIT":
+    print("対戦相手を待っています...")
 
-hands = []
+# マッチング通知を受信
+status = client.recv(1024).decode()
 
-# 2人の手を受信
-for i, conn in enumerate(players):
-    data = conn.recv(1024).decode()
-    hands.append(data)
-    print(f"PC{i+1}: {data}")
+if status == "START":
+    print("対戦開始！")
 
-# 勝敗判定
-p1, p2 = hands
+    while True:
+        try:
+            hand = int(input("1:グー 2:チョキ 3:パー > "))
 
-if p1 == p2:
-    result = "あいこ"
+            if hand in [1, 2, 3]:
+                break
 
-elif (p1 == "1" and p2 == "2") or \
-     (p1 == "2" and p2 == "3") or \
-     (p1 == "3" and p2 == "1"):
-    result = "PC1の勝ち！"
+            print("1～3を入力してください")
 
-else:
-    result = "PC2の勝ち！"
+        except ValueError:
+            print("数字を入力してください")
 
-print(result)
+    # 手を送信
+    client.send(str(hand).encode())
 
-# 両PCに結果を送信
-for conn in players:
-    conn.send(result.encode())
-    conn.close()
+    # 結果を受信
+    result = client.recv(1024).decode()
 
-server.close()
+    print("結果:", result)
+
+client.close()
+
+
+
+
